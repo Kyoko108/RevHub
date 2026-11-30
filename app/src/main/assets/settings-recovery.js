@@ -1,15 +1,15 @@
 (() => {
   const gate = document.getElementById('studyGate');
 
-  // Recovery from a persisted study lock that could otherwise cover the UI.
-  localStorage.setItem('rh-study-gate-locked', 'false');
-  localStorage.setItem('rh-study-gate-enabled', 'false');
-  gate?.classList.add('hidden');
+  // Preserve the user's study-to-unlock preference and any active lock.
+  const gateEnabled = localStorage.getItem('rh-study-gate-enabled') === 'true';
+  const gateLocked = localStorage.getItem('rh-study-gate-locked') === 'true';
+  if (!gateEnabled || !gateLocked) gate?.classList.add('hidden');
 
   const recoveryStyle = document.createElement('style');
   recoveryStyle.id = 'revHubInteractionRecovery';
   recoveryStyle.textContent = `
-    #studyGate, #breakScreen { display:none !important; pointer-events:none !important; }
+    #breakScreen { display:none !important; pointer-events:none !important; }
     #studyGate .gate-card { pointer-events:auto !important; }
     #revision #markRevised, #revision #markNeedsRevision,
     #revision #conceptDone, #revision #conceptNotDone { display:none !important; }
@@ -18,8 +18,13 @@
   if (!document.getElementById(recoveryStyle.id)) document.head.appendChild(recoveryStyle);
 
   function openPage(page) {
-    localStorage.setItem('rh-study-gate-locked', 'false');
-    gate?.classList.add('hidden');
+    const enabled = localStorage.getItem('rh-study-gate-enabled') === 'true';
+    const locked = localStorage.getItem('rh-study-gate-locked') === 'true';
+    if (enabled && locked && !['revision', 'practice', 'settings'].includes(page)) {
+      if (typeof toast === 'function') toast('Revise a concept or answer a quiz correctly to unlock RevHub.');
+      return;
+    }
+    if (!enabled || !locked) gate?.classList.add('hidden');
     if (typeof show === 'function') {
       try { show(page); } catch (error) { console.error('Navigation failed', error); }
     }

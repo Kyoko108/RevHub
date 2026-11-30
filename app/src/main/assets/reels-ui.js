@@ -10,7 +10,7 @@ style.textContent=\`
 #revision.reel-immersive .reelbox video{width:100%;height:100%;max-height:none;object-fit:contain;background:#000}
 #revision.reel-immersive .reel-rail{position:absolute;z-index:6;right:max(9px,env(safe-area-inset-right));bottom:100px;width:56px;padding:8px 4px;border-radius:20px;background:linear-gradient(180deg,transparent,rgba(0,0,0,.18));gap:15px}
 #revision.reel-immersive .reel-rail button{min-width:46px;padding:8px 5px;border:1px solid rgba(255,255,255,.18);border-radius:16px;background:rgba(20,24,34,.38);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:#fff;text-shadow:0 1px 4px #000}
-#revision.reel-immersive .reel-rail button.active{background:rgba(34,197,94,.62);border-color:rgba(134,239,172,.8);color:#fff}
+#revision.reel-immersive .reel-rail button{position:relative;overflow:hidden;isolation:isolate}#revision.reel-immersive .reel-rail button>*{position:relative;z-index:1}#revision.reel-immersive .reel-rail button.active{background:rgba(34,197,94,.2);border-color:rgba(134,239,172,.8);color:#fff}#revision.reel-immersive .reel-rail button.active::before{content:'';position:absolute;z-index:0;inset:0;background:radial-gradient(circle at center,rgba(34,197,94,.96) 0%,rgba(34,197,94,.78) 68%,rgba(34,197,94,.7) 100%);transform:scale(0);animation:rhReelSelectedFill .42s cubic-bezier(.2,.8,.2,1) forwards;border-radius:inherit}@keyframes rhReelSelectedFill{to{transform:scale(1)}}
 #revision.reel-immersive .reel-rail button small{color:#fff;font-size:10px}
 #revision.reel-immersive .reel-avatar{display:none}
 #revision.reel-immersive .reel-seek{left:12px;right:76px;bottom:max(16px,env(safe-area-inset-bottom));padding:9px 10px;border:1px solid rgba(255,255,255,.16);border-radius:16px;background:rgba(13,16,24,.52);backdrop-filter:blur(14px)}
@@ -19,7 +19,7 @@ style.textContent=\`
 .rh-speed-pop input{width:100%;accent-color:#f472b6}
 .rh-speed-labels{display:flex;justify-content:space-between;gap:2px;margin-top:8px;font-size:10px;color:#dbe2ef}
 .rh-speed-current{text-align:center;font-weight:800;font-size:18px;margin:0 0 7px;color:#f9a8d4}
-.rh-reel-play{position:absolute;z-index:5;left:50%;top:50%;transform:translate(-50%,-50%);width:58px;height:58px;border-radius:50%;background:rgba(20,24,34,.34)!important;border:1px solid rgba(255,255,255,.32)!important;color:#fff;backdrop-filter:blur(12px);opacity:0;pointer-events:none}
+.rh-reel-exit{position:absolute;z-index:8;top:max(14px,env(safe-area-inset-top));left:14px;width:42px;height:42px;padding:0;border-radius:14px;background:rgba(20,24,34,.42)!important;border:1px solid rgba(255,255,255,.25)!important;color:#fff;backdrop-filter:blur(12px)}.rh-reel-play{position:absolute;z-index:5;left:50%;top:50%;transform:translate(-50%,-50%);width:58px;height:58px;border-radius:50%;background:rgba(20,24,34,.34)!important;border:1px solid rgba(255,255,255,.32)!important;color:#fff;backdrop-filter:blur(12px);opacity:0;pointer-events:none}
 #revision.reel-immersive .rh-reel-play{opacity:1}
 #revision.reel-immersive .reelbox:has(video:not([data-playing="true"])) .rh-reel-play{opacity:1;pointer-events:auto}
 .rh-reel-dialog-backdrop{position:fixed;inset:0;z-index:10020;display:grid;place-items:center;padding:16px;background:rgba(5,9,18,.78);backdrop-filter:blur(8px)}
@@ -35,8 +35,9 @@ function dlg(html){document.querySelector('.rh-reel-dialog-backdrop')?.remove();
 function reelNow(){return typeof filteredReels==='function'?filteredReels()[revIndex]:null}
 function tm(t){return Number.isFinite(t)?Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'):'0:00'}
 function bind(){
-const v=$('activeReelVideo'),seek=$('reelSeekSlider'),box=$('reelBox'),section=$('revision');if(!v||!seek||!box||!section)return;
+const v=$('activeReelVideo'),seek=$('reelSeekSlider'),box=$('reelBox'),section=$('revision');if(!box||!section)return;if(!v||!seek){section.classList.remove('reel-immersive');return;}
 v.removeAttribute('controls');v.setAttribute('playsinline','');
+let exit=$('rhReelExit');if(!exit){exit=document.createElement('button');exit.id='rhReelExit';exit.type='button';exit.className='rh-reel-exit';exit.textContent='×';exit.setAttribute('aria-label','Exit full-screen reel');box.append(exit)}exit.onclick=()=>section.classList.remove('reel-immersive');
 let play=$('rhReelPlayToggle');if(!play){play=document.createElement('button');play.id='rhReelPlayToggle';play.type='button';play.className='rh-reel-play';play.textContent='▶';play.setAttribute('aria-label','Play or pause');box.append(play)}
 play.onclick=()=>{if(v.paused)v.play().catch(()=>{});else v.pause()};
 v.onclick=()=>{if(v.paused)v.play().catch(()=>{});else v.pause()};

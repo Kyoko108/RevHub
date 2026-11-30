@@ -9,8 +9,13 @@
   style.textContent = `
     .rh-modal { position:fixed; inset:0; z-index:10006; display:grid; place-items:center; overflow-y:auto; padding:16px; background:rgba(5,9,18,.82); backdrop-filter:blur(8px); }
     #rhQuestionEditor { position:fixed; inset:0; z-index:10002; display:grid; place-items:center; overflow-y:auto; padding:16px; background:rgba(5,9,18,.78); backdrop-filter:blur(8px); }
-    #rhQuestionEditor .rh-editor-card { position:relative; isolation:isolate; width:min(620px,100%); max-height:calc(100dvh - 32px); overflow-y:auto; padding:22px; border:1px solid rgba(255,255,255,.62); border-radius:20px; background:rgba(248,250,255,.96); color:#111827; box-shadow:0 24px 80px rgba(0,0,0,.38); }
+    #rhQuestionEditor .rh-editor-card { position:relative; isolation:isolate; width:min(620px,100%); max-height:calc(100dvh - 32px); overflow-y:auto; padding:22px; border:1px solid rgba(255,255,255,.62); border-radius:20px; background:linear-gradient(125deg,#f4e2f4 0%,#d8eff0 56%,#cbd8ff 100%); color:#111827; box-shadow:0 24px 80px rgba(0,0,0,.4); }
     #rhQuestionEditor .rh-editor-card::before { content:''; position:absolute; z-index:-1; inset:-45%; pointer-events:none; background:conic-gradient(from 0deg,rgba(59,130,246,.23),rgba(168,85,247,.18),rgba(236,72,153,.22),rgba(96,165,250,.2),rgba(59,130,246,.23)); filter:blur(42px); animation:rh-editor-gradient-flow 14s linear infinite; }
+    #rhQuestionEditor .rh-editor-card { overflow:hidden; }
+    #rhQuestionEditor .rh-editor-card::after { content:''; position:absolute; z-index:-1; inset:0; background:linear-gradient(125deg,rgba(244,226,244,.82),rgba(216,239,240,.8),rgba(203,216,255,.84)); pointer-events:none; }
+    #rhQuestionEditor .rh-editor-card>* { position:relative; }
+    .rh-modal .rh-modal-card:has(#rhEditCropCanvas) { width:min(1100px,96vw)!important; max-width:96vw; max-height:94dvh; resize:both; overflow:auto; }
+    #rhEditCropCanvas { width:100%; max-height:76dvh!important; height:auto; object-fit:contain; touch-action:none; }
     @keyframes rh-editor-gradient-flow { to { transform:rotate(360deg); } }
     #rhQuestionEditor h2 { margin:0 0 8px; color:#111827; }
     #rhQuestionEditor label { display:block; margin-top:13px; color:#374151; font-weight:650; }
@@ -58,7 +63,7 @@
     async function cropImageFile(file, done) {
       const url=URL.createObjectURL(file), img=new Image(); img.onload=()=>{
         const layer=document.createElement('div');layer.className='rh-modal';layer.style.zIndex='10006';
-        layer.innerHTML='<section class="rh-modal-card" style="width:min(760px,100%)"><h3>Crop diagram</h3><p class="rh-hint">Drag around only the diagram or figure, then choose Use crop.</p><canvas id="rhEditCropCanvas" style="display:block;width:100%;max-height:55dvh;touch-action:none;border:1px solid #9ca3af;border-radius:10px;background:#fff"></canvas><div class="rh-actions"><button type="button" class="secondary" id="rhEditCropCancel">Cancel</button><button type="button" id="rhEditCropApply">Use crop</button></div></section>';
+        layer.innerHTML='<section class="rh-modal-card" style="width:min(1100px,96vw)"><h3>Crop diagram</h3><p class="rh-hint">Drag around only the diagram or figure, then choose Use crop.</p><canvas id="rhEditCropCanvas" style="display:block;width:100%;max-height:76dvh;touch-action:none;border:1px solid #9ca3af;border-radius:10px;background:#fff"></canvas><div class="rh-actions"><button type="button" class="secondary" id="rhEditCropCancel">Cancel</button><button type="button" id="rhEditCropApply">Use crop</button></div></section>';
         document.body.append(layer); const canvas=layer.querySelector('canvas'),ctx=canvas.getContext('2d');let start=null,rect=null;
         const scale=Math.min(1,1100/img.naturalWidth);canvas.width=Math.round(img.naturalWidth*scale);canvas.height=Math.round(img.naturalHeight*scale);ctx.drawImage(img,0,0,canvas.width,canvas.height);
         const pos=ev=>{const b=canvas.getBoundingClientRect();return{x:(ev.clientX-b.left)*canvas.width/b.width,y:(ev.clientY-b.top)*canvas.height/b.height};};

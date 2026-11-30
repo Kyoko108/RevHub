@@ -2,7 +2,7 @@
 if(window.__revHubReelsUiLoaded)return;window.__revHubReelsUiLoaded=true;
 const $=id=>document.getElementById(id),rates=[0.25,0.5,0.75,1,1.25,1.5,1.75,2];
 const style=document.createElement('style');
-style.textContent=\`
+style.textContent=`
 #revision.reel-immersive{position:fixed;inset:0;z-index:100;display:block!important;background:#03050a;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);overflow:hidden}
 #revision.reel-immersive>*:not(.reel-layout){display:none!important}
 #revision.reel-immersive .reel-layout{position:absolute;inset:0;width:100%;height:100%;min-height:0;max-width:none;margin:0;gap:0}
@@ -29,7 +29,7 @@ style.textContent=\`
 .rh-reel-dialog .rh-reel-actions{display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:12px}
 .rh-reel-dialog button.secondary{color:#172033;background:#ffffffd9;border:1px solid #94a3b8}
 @media(max-width:430px){#revision.reel-immersive .reel-rail{right:5px;width:51px;bottom:94px;gap:11px}#revision.reel-immersive .reel-rail button{min-width:43px;font-size:23px}#revision.reel-immersive .reel-seek{left:8px;right:62px}}
-\`;
+`;
 document.head.append(style);
 function dlg(html){document.querySelector('.rh-reel-dialog-backdrop')?.remove();const l=document.createElement('div');l.className='rh-reel-dialog-backdrop';l.innerHTML='<section class="rh-reel-dialog" role="dialog" aria-modal="true">'+html+'</section>';document.body.append(l);l.addEventListener('click',e=>{if(e.target===l)l.remove()});return l}
 function reelNow(){return typeof filteredReels==='function'?filteredReels()[revIndex]:null}

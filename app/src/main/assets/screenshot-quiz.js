@@ -231,7 +231,7 @@
 
   function normalizeMatchText(value) {
     return String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
-      .toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+      .toLocaleLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
   }
   function subjectFromFolder(folderName) {
     const key = normalizeMatchText(folderName);

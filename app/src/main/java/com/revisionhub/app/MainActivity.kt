@@ -256,7 +256,7 @@ class MainActivity : Activity() {
                         if (!mime.startsWith("image/") && !extensionLooksLikeImage) continue
                         val uri = runCatching { DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId) }.getOrNull() ?: continue
                         if (!seen.add(uri.toString())) continue
-                        val folderName = relativePath.substringBefore('/').ifBlank { rootName }
+                        val folderName = rootName
                         val size = if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) cursor.getLong(sizeColumn) else 0L
                         result.put(JSONObject().put("uri", uri.toString()).put("name", name)
                             .put("folderName", folderName).put("rootName", rootName).put("mime", mime)

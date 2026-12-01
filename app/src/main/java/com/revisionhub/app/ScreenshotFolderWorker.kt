@@ -65,7 +65,7 @@ class ScreenshotFolderWorker(context: Context, params: WorkerParameters) : Worke
             }
             prefs.edit()
                 .putString("background_ocr_results", JSONArray(pending.values.toList()).toString())
-                .putString("background_ocr_done", JSONArray(done.takeLast(10000)).toString())
+                .putString("background_ocr_done", JSONArray(done.toList().takeLast(10000)).toString())
                 .apply()
             return Result.success()
         } catch (error: Exception) {

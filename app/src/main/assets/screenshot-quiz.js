@@ -364,6 +364,9 @@
     screenshotSyncRunning = true;
     try {
       const entries = JSON.parse(bridge.getScreenshotImagesJson() || '[]');
+      let backgroundResults = [];
+      try { backgroundResults = JSON.parse(bridge.getBackgroundScreenshotResultsJson?.() || '[]'); } catch (_) {}
+      const backgroundByUri = new Map(backgroundResults.map(result => [result.uri, result]));
       if (!entries.length) { if (!quiet) toast('No screenshots found in the connected folders.'); return; }
       const groups = new Map();
       entries.forEach(entry => {
@@ -403,7 +406,8 @@
             for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
             const mime = entry.mime && entry.mime.startsWith('image/') ? entry.mime : 'image/jpeg';
             const file = new File([bytes], entry.name || 'screenshot.jpg', { type: mime });
-            const rawText = await extractOCR(file);
+            const backgroundResult = backgroundByUri.get(entry.uri);
+            const rawText = backgroundResult?.text || await extractOCR(file);
             const parsed = parseScreenshotText(rawText);
             const id = crypto.randomUUID();
             await assetPut(id, file);
@@ -414,6 +418,7 @@
             seen.add(uriKey);
             saveSeenUris(seen);
             save();
+            if (backgroundResult) bridge.acknowledgeBackgroundScreenshotResult?.(entry.uri);
             queued++;
             renderConnectedScreenshotFolders();
           } catch (error) {

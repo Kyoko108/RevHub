@@ -10,6 +10,9 @@ import android.provider.DocumentsContract
 import android.util.Base64
 import android.view.View
 import android.view.WindowManager
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -23,6 +26,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
@@ -46,6 +50,7 @@ class MainActivity : Activity() {
         }
         setContentView(webView)
         nativeAssetStorage = RevHubNativeAssetStorage(this)
+        ScreenshotSyncScheduler.ensureScheduled(this)
         webView.addJavascriptInterface(nativeAssetStorage, "RevHubNativeStorage")
         webView.addJavascriptInterface(this, "RevHubScreenshotFolders")
         webView.settings.apply {
@@ -138,6 +143,7 @@ class MainActivity : Activity() {
                     val values = (0 until saved.length()).mapNotNull { saved.optString(it).takeIf(String::isNotBlank) }.toMutableSet()
                     values.add(selected.toString())
                     prefs.edit().putString("uris", JSONArray(values.toList()).toString()).apply()
+                    ScreenshotSyncScheduler.ensureScheduled(this)
                     notifyScreenshotFolderPicker(true, screenshotFolderName(selected))
                 } catch (error: Exception) {
                     notifyScreenshotFolderPicker(false, error.message ?: "Could not retain folder access")
@@ -203,12 +209,32 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("revhub_screenshot_folders", Context.MODE_PRIVATE)
         val remaining = screenshotFolderUris().filterNot { it == target }
         prefs.edit().putString("uris", JSONArray(remaining.map(Uri::toString)).toString()).apply()
+        ScreenshotSyncScheduler.ensureScheduled(this)
         return try {
             contentResolver.releasePersistableUriPermission(
                 target, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
             true
         } catch (_: Exception) { true }
+    }
+
+    @JavascriptInterface
+    fun getBackgroundScreenshotResultsJson(): String {
+        return getSharedPreferences("revhub_screenshot_folders", Context.MODE_PRIVATE)
+            .getString("background_ocr_results", "[]") ?: "[]"
+    }
+
+    @JavascriptInterface
+    fun acknowledgeBackgroundScreenshotResult(uriString: String): Boolean {
+        val prefs = getSharedPreferences("revhub_screenshot_folders", Context.MODE_PRIVATE)
+        val current = runCatching { JSONArray(prefs.getString("background_ocr_results", "[]") ?: "[]") }.getOrDefault(JSONArray())
+        val remaining = JSONArray()
+        for (index in 0 until current.length()) {
+            val item = current.optJSONObject(index) ?: continue
+            if (item.optString("uri") != uriString) remaining.put(item)
+        }
+        prefs.edit().putString("background_ocr_results", remaining.toString()).apply()
+        return true
     }
 
     @JavascriptInterface

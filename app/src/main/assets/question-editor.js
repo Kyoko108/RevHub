@@ -8,10 +8,11 @@
   const style = document.createElement('style');
   style.textContent = `
     .rh-modal { position:fixed; inset:0; z-index:10006; display:grid; place-items:center; overflow-y:auto; padding:16px; background:rgba(5,9,18,.82); backdrop-filter:blur(8px); }
-    #rhQuestionEditor { position:fixed; inset:0; z-index:10002; display:grid; place-items:center; overflow-y:auto; padding:16px; background:rgba(5,9,18,.78); backdrop-filter:blur(8px); }
-    #rhQuestionEditor .rh-editor-card { position:relative; isolation:isolate; width:min(620px,100%); max-height:calc(100dvh - 32px); overflow-y:auto; padding:22px; border:1px solid rgba(255,255,255,.62); border-radius:20px; background:linear-gradient(125deg,#f4e2f4 0%,#d8eff0 56%,#cbd8ff 100%); color:#111827; box-shadow:0 24px 80px rgba(0,0,0,.4); }
+    #rhQuestionEditor { position:fixed; inset:0; z-index:10002; display:flex; align-items:flex-start; justify-content:center; overflow-x:hidden; overflow-y:auto; padding:16px 12px max(16px,env(safe-area-inset-bottom)); background:rgba(5,9,18,.78); backdrop-filter:blur(8px); -webkit-overflow-scrolling:touch; overscroll-behavior:contain; }
+    #rhQuestionEditor .rh-editor-card { position:relative; isolation:isolate; flex:0 0 auto; margin:auto 0; width:min(620px,100%); max-height:calc(100dvh - 32px); overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; touch-action:pan-y; padding:22px; border:1px solid rgba(255,255,255,.62); border-radius:20px; background:linear-gradient(125deg,#f4e2f4 0%,#d8eff0 56%,#cbd8ff 100%); color:#111827; box-shadow:0 24px 80px rgba(0,0,0,.4); }
     #rhQuestionEditor .rh-editor-card::before { content:''; position:absolute; z-index:-1; inset:-45%; pointer-events:none; background:conic-gradient(from 0deg,rgba(59,130,246,.23),rgba(168,85,247,.18),rgba(236,72,153,.22),rgba(96,165,250,.2),rgba(59,130,246,.23)); filter:blur(42px); animation:rh-editor-gradient-flow 14s linear infinite; }
-    #rhQuestionEditor .rh-editor-card { overflow:hidden; }
+    /* Keep the gradient overlay clipped without disabling vertical editor scrolling. */
+    #rhQuestionEditor .rh-editor-card { overflow-x:hidden; overflow-y:auto; }
     #rhQuestionEditor .rh-editor-card::after { content:''; position:absolute; z-index:-1; inset:0; background:linear-gradient(125deg,rgba(244,226,244,.82),rgba(216,239,240,.8),rgba(203,216,255,.84)); pointer-events:none; }
     #rhQuestionEditor .rh-editor-card>* { position:relative; }
     .rh-modal .rh-modal-card:has(#rhEditCropCanvas) { width:min(1100px,96vw)!important; max-width:96vw; max-height:94dvh; resize:both; overflow:auto; }

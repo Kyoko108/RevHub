@@ -80,6 +80,7 @@
           data.subjectGroups[name] = $('rhNewSubjectGroup').value;
           save();
           finish(name);
+          setTimeout(() => syncScreenshotFolders(true), 250);
         } else if (select.value) finish(select.value);
         else toast('Create or select a subject folder first.');
       };
@@ -235,15 +236,19 @@
     return String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
       .toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
   }
+  function normalizeQuestionText(value) {
+    return String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .toLocaleLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+  }
   // Folder names alone determine the destination. OCR text is never used to choose a subject.
   function subjectFromFolder(folderName) {
     const key = normalizeMatchText(folderName);
     return key ? (data.subjects || []).find(subject => normalizeMatchText(subject) === key) || null : null;
   }
   function exactQuestionMatch(questionText) {
-    const key = normalizeMatchText(questionText);
+    const key = normalizeQuestionText(questionText);
     if (!key) return null;
-    return data.questions.find(question => normalizeMatchText(question.text) === key) || null;
+    return data.questions.find(question => normalizeQuestionText(question.text) === key) || null;
   }
   const SCREENSHOT_SEEN_KEY = 'rh-screenshot-folder-seen-v2';
   const getQueue = () => {

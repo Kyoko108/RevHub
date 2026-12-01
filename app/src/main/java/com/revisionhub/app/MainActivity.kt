@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.util.Base64
 import android.view.View
 import android.view.WindowManager
@@ -28,6 +29,7 @@ class MainActivity : Activity() {
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private lateinit var nativeAssetStorage: RevHubNativeAssetStorage
     private val filePickerRequest = 4102
+    private val screenshotFolderRequest = 4103
 
     @Suppress("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,6 +47,7 @@ class MainActivity : Activity() {
         setContentView(webView)
         nativeAssetStorage = RevHubNativeAssetStorage(this)
         webView.addJavascriptInterface(nativeAssetStorage, "RevHubNativeStorage")
+        webView.addJavascriptInterface(this, "RevHubScreenshotFolders")
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -121,10 +124,161 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated by Android, retained for WebView file chooser compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == screenshotFolderRequest) {
+            val selected = if (resultCode == Activity.RESULT_OK) data?.data else null
+            if (selected != null) {
+                try {
+                    val flags = data?.flags ?: 0
+                    contentResolver.takePersistableUriPermission(
+                        selected,
+                        flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    )
+                    val prefs = getSharedPreferences("revhub_screenshot_folders", Context.MODE_PRIVATE)
+                    val saved = JSONArray(prefs.getString("uris", "[]") ?: "[]")
+                    val values = (0 until saved.length()).mapNotNull { saved.optString(it).takeIf(String::isNotBlank) }.toMutableSet()
+                    values.add(selected.toString())
+                    prefs.edit().putString("uris", JSONArray(values.toList()).toString()).apply()
+                    notifyScreenshotFolderPicker(true, screenshotFolderName(selected))
+                } catch (error: Exception) {
+                    notifyScreenshotFolderPicker(false, error.message ?: "Could not retain folder access")
+                }
+            } else notifyScreenshotFolderPicker(false, "Folder selection cancelled")
+            return
+        }
         if (requestCode == filePickerRequest) {
             val result = if (resultCode == Activity.RESULT_OK) WebChromeClient.FileChooserParams.parseResult(resultCode, data) else null
             filePathCallback?.onReceiveValue(result)
             filePathCallback = null
+        }
+    }
+
+    private fun screenshotFolderUris(): List<Uri> {
+        val saved = JSONArray(getSharedPreferences("revhub_screenshot_folders", Context.MODE_PRIVATE).getString("uris", "[]") ?: "[]")
+        return (0 until saved.length()).mapNotNull { index ->
+            saved.optString(index).takeIf(String::isNotBlank)?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        }
+    }
+
+    private fun screenshotFolderName(treeUri: Uri): String {
+        return runCatching {
+            DocumentsContract.getTreeDocumentId(treeUri).substringAfter(':').trim('/')
+                .substringAfterLast('/').ifBlank { "Screenshots" }
+        }.getOrDefault("Screenshots")
+    }
+
+    private fun notifyScreenshotFolderPicker(success: Boolean, detail: String) {
+        if (!::webView.isInitialized) return
+        val script = "window.RevHubScreenshotFolders&&window.RevHubScreenshotFolders.onFolderSelected(" +
+            success + "," + JSONObject.quote(detail) + ");"
+        webView.post { webView.evaluateJavascript(script, null) }
+    }
+
+    @JavascriptInterface
+    fun chooseScreenshotFolder() {
+        runOnUiThread {
+            try {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+                }
+                startActivityForResult(intent, screenshotFolderRequest)
+            } catch (error: Exception) {
+                notifyScreenshotFolderPicker(false, error.message ?: "Could not open the Android folder picker")
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun getScreenshotFoldersJson(): String {
+        val result = JSONArray()
+        screenshotFolderUris().forEach { uri ->
+            result.put(JSONObject().put("uri", uri.toString()).put("name", screenshotFolderName(uri)))
+        }
+        return result.toString()
+    }
+
+    @JavascriptInterface
+    fun removeScreenshotFolder(uriString: String): Boolean {
+        val target = runCatching { Uri.parse(uriString) }.getOrNull() ?: return false
+        val prefs = getSharedPreferences("revhub_screenshot_folders", Context.MODE_PRIVATE)
+        val remaining = screenshotFolderUris().filterNot { it == target }
+        prefs.edit().putString("uris", JSONArray(remaining.map(Uri::toString)).toString()).apply()
+        return try {
+            contentResolver.releasePersistableUriPermission(
+                target, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+            true
+        } catch (_: Exception) { true }
+    }
+
+    @JavascriptInterface
+    fun getScreenshotImagesJson(): String {
+        val result = JSONArray()
+        val seen = mutableSetOf<String>()
+        screenshotFolderUris().forEach { treeUri ->
+            val rootName = screenshotFolderName(treeUri)
+            val rootId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return@forEach
+            collectScreenshotImages(treeUri, rootId, "", rootName, 0, result, seen)
+        }
+        return result.toString()
+    }
+
+    private fun collectScreenshotImages(
+        treeUri: Uri, parentDocumentId: String, relativePath: String, rootName: String, depth: Int,
+        result: JSONArray, seen: MutableSet<String>
+    ) {
+        if (depth > 10 || result.length() >= 5000) return
+        val childrenUri = runCatching {
+            DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocumentId)
+        }.getOrNull() ?: return
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE
+        )
+        try {
+            contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val sizeColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                while (cursor.moveToNext() && result.length() < 5000) {
+                    val documentId = cursor.getString(idColumn) ?: continue
+                    val name = cursor.getString(nameColumn) ?: "Screenshot"
+                    val mime = if (mimeColumn >= 0) cursor.getString(mimeColumn) ?: "" else ""
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        val childPath = if (relativePath.isBlank()) name else "$relativePath/$name"
+                        collectScreenshotImages(treeUri, documentId, childPath, rootName, depth + 1, result, seen)
+                    } else {
+                        val extensionLooksLikeImage = name.substringAfterLast('.', "").lowercase() in
+                            setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "bmp", "gif")
+                        if (!mime.startsWith("image/") && !extensionLooksLikeImage) continue
+                        val uri = runCatching { DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId) }.getOrNull() ?: continue
+                        if (!seen.add(uri.toString())) continue
+                        val folderName = relativePath.substringAfterLast('/').ifBlank { rootName }
+                        val size = if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) cursor.getLong(sizeColumn) else 0L
+                        result.put(JSONObject().put("uri", uri.toString()).put("name", name)
+                            .put("folderName", folderName).put("rootName", rootName).put("mime", mime)
+                            .put("size", size))
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            android.util.Log.w("RevHub", "Could not scan screenshot folder: $relativePath", error)
+        }
+    }
+
+    @JavascriptInterface
+    fun readScreenshotImageBase64(uriString: String): String {
+        return try {
+            val uri = Uri.parse(uriString)
+            contentResolver.openInputStream(uri)?.use { input ->
+                Base64.encodeToString(input.readBytes(), Base64.NO_WRAP)
+            } ?: ""
+        } catch (error: Exception) {
+            android.util.Log.w("RevHub", "Could not read screenshot", error)
+            ""
         }
     }
 

@@ -228,26 +228,95 @@
     });
   }
 
-  const imageInput = $('imageInput');
-  if (imageInput) imageInput.onchange = async event => {
-    if (typeof canManageContent === 'function' && !canManageContent()) { event.target.value = ''; return; }
-    const input = event.target;
-    const files = Array.from(input.files || []).filter(file => file.type.startsWith('image/'));
-    if (!files.length) { input.value = ''; return; }
-    const subject = await subjectPicker();
-    if (!subject) { input.value = ''; return; }
-    let saved = 0;
-    try {
-      for (const file of files) {
-        toast(`Reading screenshot ${saved + 1} of ${files.length}: ${file.name}`);
+  function normalizeMatchText(value) {
+    return String(value || '').normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '')
+      .toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]/gu, '');
+  }
+  function subjectFromFolder(folderName) {
+    const key = normalizeMatchText(folderName);
+    return key ? (data.subjects || []).find(subject => normalizeMatchText(subject) === key) || null : null;
+  }
+  function exactQuestionMatch(questionText) {
+    const key = normalizeMatchText(questionText);
+    if (!key) return null;
+    return data.questions.find(question => normalizeMatchText(question.text) === key) || null;
+  }
+  function screenshotFoldersBridge() { return window.RevHubScreenshotFolders || null; }
+  function renderConnectedScreenshotFolders() {
+    const root = $('rhConnectedFolders'), bridge = screenshotFoldersBridge();
+    if (!root) return;
+    if (!bridge) { root.textContent = 'Folder scanning is available in the installed Android app.'; return; }
+    let folders = [];
+    try { folders = JSON.parse(bridge.getScreenshotFoldersJson() || '[]'); } catch (_) {}
+    root.innerHTML = folders.length
+      ? '<p class="rh-hint">Connected screenshot folders:</p>' + folders.map(folder =>
+          '<div class="rh-option-image-row"><span>' + escapeHtml(folder.name) + '</span><button class="secondary" type="button" data-remove-screenshot-folder="' + escapeHtml(folder.uri) + '">Remove access</button></div>'
+        ).join('')
+      : '<p class="rh-hint">No screenshot folders connected yet.</p>';
+    root.querySelectorAll('[data-remove-screenshot-folder]').forEach(button => button.onclick = () => {
+      if (bridge.removeScreenshotFolder(button.dataset.removeScreenshotFolder)) {
+        renderConnectedScreenshotFolders(); toast('Screenshot folder access removed.');
+      }
+    });
+  }
+  window.RevHubScreenshotFolders = window.RevHubScreenshotFolders || {};
+  window.RevHubScreenshotFolders.onFolderSelected = (success, detail) => {
+    renderConnectedScreenshotFolders();
+    if (success) toast('Folder access granted: ' + detail);
+    else if (detail && detail !== 'Folder selection cancelled') toast(detail);
+  };
+  $('connectScreenshotFolders')?.addEventListener('click', () => {
+    const bridge = screenshotFoldersBridge();
+    if (!bridge) { toast('Connect screenshot folders from the installed Android app.'); return; }
+    bridge.chooseScreenshotFolder();
+  });
+  $('scanScreenshotFolders')?.addEventListener('click', async () => {
+    const bridge = screenshotFoldersBridge();
+    if (!bridge) { toast('Folder scanning is available in the installed Android app.'); return; }
+    if (typeof canManageContent === 'function' && !canManageContent()) return;
+    let files = [];
+    try { files = JSON.parse(bridge.getScreenshotImagesJson() || '[]'); }
+    catch (error) { console.error(error); toast('Could not scan connected screenshot folders.'); return; }
+    if (!files.length) { toast('No screenshots found in the connected folders.'); return; }
+    toast('Found ' + files.length + ' screenshot(s). Starting OCR review…');
+    const seen = new Set();
+    let imported = 0, skipped = 0, failed = 0;
+    for (let index = 0; index < files.length; index++) {
+      const entry = files[index];
+      if (seen.has(entry.uri)) continue;
+      seen.add(entry.uri);
+      try {
+        toast('Reading screenshot ' + (index + 1) + ' of ' + files.length + ': ' + entry.name);
+        const encoded = bridge.readScreenshotImageBase64(entry.uri);
+        if (!encoded) { failed++; continue; }
+        const binary = atob(encoded), bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const mime = entry.mime && entry.mime.startsWith('image/') ? entry.mime : 'image/jpeg';
+        const file = new File([bytes], entry.name || 'screenshot.jpg', { type: mime });
         const rawText = await extractOCR(file);
-        if (!rawText) toast('OCR could not read this image. You can enter the question, choices, correct option and solution manually.');
-        const reviewed = await reviewScreenshot(parseScreenshotText(rawText), rawText, file);
-        if (!reviewed) continue;
-        const duplicate = data.questions.find(question => similarity(question.text, reviewed.question) >= 0.86);
-        if (duplicate && mode() === 'auto') { toast(`Duplicate skipped: this may match a question in ${duplicate.subject}.`); continue; }
+        const parsed = parseScreenshotText(rawText);
+        const folderSubject = subjectFromFolder(entry.folderName || entry.rootName);
+        const textMatch = exactQuestionMatch(parsed.question);
+        let suggestedSubject = folderSubject || textMatch?.subject || null;
+        let conflict = !!(folderSubject && textMatch && folderSubject !== textMatch.subject);
+        const reviewed = await reviewScreenshot(parsed, rawText, file);
+        if (!reviewed) { skipped++; continue; }
+        const reviewedMatch = exactQuestionMatch(reviewed.question);
+        const finalTextMatch = reviewedMatch || textMatch;
+        if (folderSubject && finalTextMatch && folderSubject !== finalTextMatch.subject) conflict = true;
+        if (conflict) {
+          toast('Folder name and question text point to different subjects. Please confirm the destination.');
+          suggestedSubject = null;
+        } else suggestedSubject = folderSubject || finalTextMatch?.subject || suggestedSubject;
+        const subject = suggestedSubject || await subjectPicker();
+        if (!subject) { skipped++; continue; }
+        const duplicate = finalTextMatch || exactQuestionMatch(reviewed.question);
+        if (duplicate) {
+          if (mode() === 'auto') { toast('Duplicate skipped: matching question already exists in ' + duplicate.subject + '.'); skipped++; continue; }
+          if (!confirm('This question text matches an existing question in "' + duplicate.subject + '". Keep another copy in "' + subject + '"?')) { skipped++; continue; }
+        }
         const id = crypto.randomUUID();
-        // Save only the diagram crops selected in the review screen.
+        await assetPut(id, file);
         let questionImageId = null;
         if (reviewed.questionImageFile) { questionImageId = crypto.randomUUID(); await assetPut(questionImageId, reviewed.questionImageFile); }
         const optionImageIds = [];
@@ -255,14 +324,63 @@
           if (!optionFile) { optionImageIds.push(null); continue; }
           const imageId = crypto.randomUUID(); await assetPut(imageId, optionFile); optionImageIds.push(imageId);
         }
-        data.questions.push({ id, subject, text: reviewed.question, answer: reviewed.options[reviewed.answerIndex], options: reviewed.options, solution: reviewed.solution, image: Boolean(questionImageId || optionImageIds.some(Boolean)), sourceName: file.name, questionImageId, optionImageIds, duplicateOf: duplicate?.id || null });
+        data.questions.push({
+          id, subject, text: reviewed.question, answer: reviewed.options[reviewed.answerIndex],
+          options: reviewed.options, solution: reviewed.solution, image: true,
+          sourceName: file.name, sourceImageId: id, questionImageId, optionImageIds,
+          duplicateOf: duplicate?.id || null, sourceFolderName: entry.folderName || entry.rootName || ''
+        });
+        imported++; save();
+      } catch (error) {
+        console.error('Screenshot folder import failed', entry.name, error); failed++;
+      }
+    }
+    renderLibrary();
+    toast('Folder scan complete · ' + imported + ' imported · ' + skipped + ' skipped · ' + failed + ' failed.');
+  });
+  renderConnectedScreenshotFolders();
+
+  const imageInput = $('imageInput');
+  if (imageInput) imageInput.onchange = async event => {
+    if (typeof canManageContent === 'function' && !canManageContent()) { event.target.value = ''; return; }
+    const input = event.target, files = Array.from(input.files || []).filter(file => file.type.startsWith('image/'));
+    if (!files.length) { input.value = ''; return; }
+    let saved = 0;
+    try {
+      const subject = await subjectPicker();
+      if (!subject) return;
+      for (const file of files) {
+        toast('Reading screenshot ' + (saved + 1) + ' of ' + files.length + ': ' + file.name);
+        const rawText = await extractOCR(file);
+        if (!rawText) toast('OCR could not read this image. You can enter the question, choices, correct option and solution manually.');
+        const reviewed = await reviewScreenshot(parseScreenshotText(rawText), rawText, file);
+        if (!reviewed) continue;
+        const duplicate = exactQuestionMatch(reviewed.question);
+        if (duplicate && mode() === 'auto') { toast('Duplicate skipped: matching question already exists in ' + duplicate.subject + '.'); continue; }
+        if (duplicate && !confirm('This question matches an existing question in "' + duplicate.subject + '". Keep another copy in "' + subject + '"?')) continue;
+        const id = crypto.randomUUID();
+        await assetPut(id, file);
+        let questionImageId = null;
+        if (reviewed.questionImageFile) { questionImageId = crypto.randomUUID(); await assetPut(questionImageId, reviewed.questionImageFile); }
+        const optionImageIds = [];
+        for (const optionFile of (reviewed.optionImageFiles || [])) {
+          if (!optionFile) { optionImageIds.push(null); continue; }
+          const imageId = crypto.randomUUID(); await assetPut(imageId, optionFile); optionImageIds.push(imageId);
+        }
+        data.questions.push({
+          id, subject, text: reviewed.question, answer: reviewed.options[reviewed.answerIndex],
+          options: reviewed.options, solution: reviewed.solution, image: true, sourceName: file.name,
+          sourceImageId: id, questionImageId, optionImageIds, duplicateOf: duplicate?.id || null
+        });
         saved++; save();
       }
       renderLibrary();
-      if (saved) toast(`${saved} screenshot${saved === 1 ? '' : 's'} saved as quiz question${saved === 1 ? '' : 's'} in ${subject}.`);
-    } catch (error) { console.error('Screenshot import failed', error); toast('Could not import this screenshot. Please try selecting it again.'); }
-    finally { input.value = ''; }
+      if (saved) toast(saved + ' screenshot(s) saved as quiz questions in ' + subject + '.');
+    } catch (error) {
+      console.error('Screenshot import failed', error); toast('Could not import this screenshot. Please try selecting it again.');
+    } finally { input.value = ''; }
   };
+
 
   renderPractice = function () {
     if (!$('practiceFilter').options.length) $('practiceFilter').innerHTML = subjectsOptions();

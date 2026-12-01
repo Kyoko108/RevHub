@@ -52,16 +52,17 @@
     });
   }
 
-  function subjectPicker() {
+  function subjectPicker(suggestedSubject = null, hint = 'Select the subject folder for the screenshots you picked.') {
     return new Promise(resolve => {
       $('rhSubjectPicker')?.remove();
       const dialog = document.createElement('div');
       dialog.id = 'rhSubjectPicker'; dialog.className = 'rh-modal';
-      dialog.innerHTML = `<section class="rh-modal-card" role="dialog" aria-modal="true" aria-labelledby="rhSubjectTitle"><div class="eyebrow">Organise your study library</div><h2 id="rhSubjectTitle">Choose a subject</h2><p class="rh-hint">Select the subject folder for the screenshots you picked.</p><label for="rhSubjectSelect">Subject folder<select id="rhSubjectSelect"></select></label><div id="rhNewSubjectFields" hidden><label for="rhNewSubjectName">New subject name<input id="rhNewSubjectName" type="text" maxlength="60" placeholder="e.g. Control Systems" autocomplete="off"></label><label for="rhNewSubjectGroup">Topic group<select id="rhNewSubjectGroup"><option>TS</option><option>GS</option><option>VLSI</option><option selected>Other</option></select></label></div><div class="rh-actions"><button type="button" class="secondary" id="rhSubjectCancel">Cancel</button><button type="button" id="rhSubjectContinue">Continue</button></div></section>`;
+      dialog.innerHTML = `<section class="rh-modal-card" role="dialog" aria-modal="true" aria-labelledby="rhSubjectTitle"><div class="eyebrow">Organise your study library</div><h2 id="rhSubjectTitle">Choose a subject</h2><p class="rh-hint">${escapeHtml(hint)}</p><label for="rhSubjectSelect">Subject folder<select id="rhSubjectSelect"></select></label><div id="rhNewSubjectFields" hidden><label for="rhNewSubjectName">New subject name<input id="rhNewSubjectName" type="text" maxlength="60" placeholder="e.g. Control Systems" autocomplete="off"></label><label for="rhNewSubjectGroup">Topic group<select id="rhNewSubjectGroup"><option>TS</option><option>GS</option><option>VLSI</option><option selected>Other</option></select></label></div><div class="rh-actions"><button type="button" class="secondary" id="rhSubjectCancel">Cancel</button><button type="button" id="rhSubjectContinue">Continue</button></div></section>`;
       document.body.appendChild(dialog);
       const select = $('rhSubjectSelect');
       [...new Set(data.subjects || [])].forEach(subject => select.add(new Option(subject, subject)));
       select.add(new Option('＋ Create a subject folder', '__new__'));
+      if (suggestedSubject && (data.subjects || []).includes(suggestedSubject)) select.value = suggestedSubject;
       $('rhSubjectSelect').addEventListener('change', () => {
         $('rhNewSubjectFields').hidden = select.value !== '__new__';
         if (select.value === '__new__') $('rhNewSubjectName').focus();
@@ -229,8 +230,8 @@
   }
 
   function normalizeMatchText(value) {
-    return String(value || '').normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '')
-      .toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]/gu, '');
+    return String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
   }
   function subjectFromFolder(folderName) {
     const key = normalizeMatchText(folderName);
@@ -308,7 +309,7 @@
           toast('Folder name and question text point to different subjects. Please confirm the destination.');
           suggestedSubject = null;
         } else suggestedSubject = folderSubject || finalTextMatch?.subject || suggestedSubject;
-        const subject = suggestedSubject || await subjectPicker();
+        const subject = suggestedSubject || await subjectPicker(null, conflict ? 'The screenshot folder and matching question indicate different subjects. Choose the correct destination.' : undefined);
         if (!subject) { skipped++; continue; }
         const duplicate = finalTextMatch || exactQuestionMatch(reviewed.question);
         if (duplicate) {

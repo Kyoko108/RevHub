@@ -117,7 +117,9 @@
     if (!data.subjects.includes(result.name)) data.subjects.push(result.name);
     if (!data.subjectGroups || typeof data.subjectGroups !== 'object') data.subjectGroups = {};
     data.subjectGroups[result.name] = result.group;
-    save(); renderLibrary(); toast(`Subject folder “${result.name}” created.`);
+    save(); renderLibrary();
+    try { screenshotFoldersBridge()?.setKnownScreenshotSubjectsJson?.(JSON.stringify(data.subjects || [])); } catch (_) {}
+    toast(`Subject folder “${result.name}” created.`);
     setTimeout(() => syncScreenshotFolders(true), 250);
   };
 
@@ -267,6 +269,7 @@
     if (!bridge) { root.textContent = 'Folder scanning is available in the installed Android app.'; return; }
     let folders = [];
     try { folders = JSON.parse(bridge.getScreenshotFoldersJson() || '[]'); } catch (_) {}
+    try { bridge.setKnownScreenshotSubjectsJson?.(JSON.stringify(data.subjects || [])); } catch (_) {}
     const queue = getQueue();
     root.innerHTML = (folders.length
       ? '<p class="rh-hint">Connected screenshot folders:</p>' + folders.map(folder =>

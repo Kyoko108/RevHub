@@ -219,6 +219,13 @@ class MainActivity : Activity() {
     }
 
     @JavascriptInterface
+    fun setKnownScreenshotSubjectsJson(subjectsJson: String) {
+        val subjects = runCatching { JSONArray(subjectsJson) }.getOrDefault(JSONArray())
+        getSharedPreferences("revhub_screenshot_folders", Context.MODE_PRIVATE)
+            .edit().putString("known_subjects", subjects.toString()).apply()
+    }
+
+    @JavascriptInterface
     fun getBackgroundScreenshotResultsJson(): String {
         return getSharedPreferences("revhub_screenshot_folders", Context.MODE_PRIVATE)
             .getString("background_ocr_results", "[]") ?: "[]"

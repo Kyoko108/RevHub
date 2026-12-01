@@ -47,6 +47,9 @@ class ScreenshotFolderWorker(context: Context, params: WorkerParameters) : Worke
         val folders = runCatching { JSONArray(prefs.getString("uris", "[]") ?: "[]") }.getOrDefault(JSONArray())
         if (folders.length() == 0) return Result.success()
         val results = runCatching { JSONArray(prefs.getString("background_ocr_results", "[]") ?: "[]") }.getOrDefault(JSONArray())
+        val knownSubjects = runCatching { JSONArray(prefs.getString("known_subjects", "[]") ?: "[]") }.getOrDefault(JSONArray())
+        val knownFolderKeys = (0 until knownSubjects.length()).map { normalizeFolderKey(knownSubjects.optString(it)) }.filter(String::isNotBlank).toSet()
+        if (knownFolderKeys.isEmpty()) return Result.success()
         val processed = runCatching { JSONArray(prefs.getString("background_ocr_done", "[]") ?: "[]") }.getOrDefault(JSONArray())
         val done = (0 until processed.length()).mapNotNull { processed.optString(it).takeIf(String::isNotBlank) }.toMutableSet()
         val pending = (0 until results.length()).mapNotNull { results.optJSONObject(it) }.associateBy { it.optString("uri") }.toMutableMap()
@@ -57,6 +60,7 @@ class ScreenshotFolderWorker(context: Context, params: WorkerParameters) : Worke
                     DocumentsContract.getTreeDocumentId(treeUri).substringAfter(':').trim('/').substringAfterLast('/').ifBlank { "Screenshots" }
                 }.getOrDefault("Screenshots")
                 val rootId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: continue
+                if (normalizeFolderKey(rootName) !in knownFolderKeys) continue
                 scanTree(treeUri, rootId, rootName, 0, done, pending)
             }
             prefs.edit()
@@ -69,6 +73,8 @@ class ScreenshotFolderWorker(context: Context, params: WorkerParameters) : Worke
             return Result.retry()
         }
     }
+
+    private fun normalizeFolderKey(value: String): String = value.lowercase().filter { it.isLetterOrDigit() }
 
     private fun scanTree(
         treeUri: Uri, parentId: String, rootName: String, depth: Int,

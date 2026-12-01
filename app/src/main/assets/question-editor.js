@@ -17,6 +17,7 @@
     .rh-modal .rh-modal-card:has(#rhEditCropCanvas) { width:min(1100px,96vw)!important; max-width:96vw; max-height:94dvh; resize:both; overflow:auto; }
     #rhEditCropCanvas { width:100%; max-height:76dvh!important; height:auto; object-fit:contain; touch-action:none; }
     @keyframes rh-editor-gradient-flow { to { transform:rotate(360deg); } }
+    .rh-folder-question-row{display:flex;align-items:center;gap:10px}.rh-folder-question-edit{flex:0 0 38px;width:38px;height:38px;padding:5px!important;border-radius:10px!important;font-size:19px;line-height:1}.rh-folder-question-body{min-width:0;flex:1;overflow-wrap:anywhere}
     #rhQuestionEditor h2 { margin:0 0 8px; color:#111827; }
     #rhQuestionEditor label { display:block; margin-top:13px; color:#374151; font-weight:650; }
     #rhQuestionEditor textarea,#rhQuestionEditor input { width:100%; margin-top:7px; padding:11px 12px; border:1px solid rgba(31,41,55,.22); border-radius:11px; background:rgba(255,255,255,.94); color:#111827; font:inherit; }
@@ -49,16 +50,24 @@
     $('rhQuestionEditor')?.remove();
     const dialog = document.createElement('div');
     dialog.id = 'rhQuestionEditor';
-    dialog.innerHTML = `<section class="rh-editor-card" role="dialog" aria-modal="true"><h2>Edit screenshot question</h2><p class="rh-hint">Edit the question and solution text, then use the arrows to arrange options in the desired order.</p><label>Question<textarea id="rhEditQuestion" rows="4"></textarea></label><div class="rh-actions" style="justify-content:flex-start"><button type="button" class="secondary" id="rhQuestionCrop">Crop / replace question diagram</button><button type="button" class="secondary" id="rhQuestionClearImage">Remove diagram</button></div><div id="rhQuestionImagePreview" class="rh-hint"></div><label>Answer options, images and order</label><div id="rhOptionOrder"></div><label>Solution<textarea id="rhEditSolution" rows="7"></textarea></label><div class="rh-actions"><button type="button" class="secondary" id="rhCancelEdit">Cancel</button><button type="button" id="rhSaveEdit">Save changes</button></div></section>`;
+    dialog.innerHTML = `<section class="rh-editor-card" role="dialog" aria-modal="true"><h2>Edit saved question</h2><p class="rh-hint">Edit the question, choose an existing destination folder, update the answer and solution, and arrange options if present.</p><label>Subject folder<select id="rhEditFolder"></select></label><label>Question<textarea id="rhEditQuestion" rows="4"></textarea></label><div class="rh-actions" style="justify-content:flex-start"><button type="button" class="secondary" id="rhQuestionCrop">Crop / replace question diagram</button><button type="button" class="secondary" id="rhQuestionClearImage">Remove diagram</button></div><div id="rhQuestionImagePreview" class="rh-hint"></div><label>Answer options, images and order</label><div id="rhOptionOrder"></div><label>Solution<textarea id="rhEditSolution" rows="7"></textarea></label><div class="rh-actions"><button type="button" class="secondary" id="rhCancelEdit">Cancel</button><button type="button" id="rhSaveEdit">Save changes</button></div></section>`;
     document.body.appendChild(dialog);
     $('rhEditQuestion').value = question.text || '';
     $('rhEditSolution').value = question.solution || '';
+    const folderSelect = $('rhEditFolder');
+    (data.subjects || []).forEach(subject => { const option=document.createElement('option'); option.value=subject; option.textContent=subject; folderSelect.append(option); });
+    if (question.subject && !(data.subjects || []).includes(question.subject)) { const option=document.createElement('option'); option.value=question.subject; option.textContent=question.subject; folderSelect.append(option); }
+    folderSelect.value = question.subject || data.subjects?.[0] || '';
 
     let options = [...(question.options || [])];
     let optionImageIds = [...(question.optionImageIds || [])];
     while (optionImageIds.length < options.length) optionImageIds.push(null);
     let questionImageId = question.questionImageId || null;
     let correctIndex = options.findIndex(option => option === question.answer);
+    const answerInput = document.createElement('input');
+    answerInput.type = 'text'; answerInput.id = 'rhEditAnswer'; answerInput.value = question.answer || '';
+    const answerLabel = document.createElement('label'); answerLabel.textContent = 'Correct answer / key phrase'; answerLabel.append(answerInput);
+    $('rhOptionOrder').insertAdjacentElement('afterend', answerLabel);
     const previewImage = async (id, target) => { target.replaceChildren(); if(!id)return; const blob=await assetGet(id); if(!blob||!target.isConnected)return; const img=document.createElement('img');img.src=URL.createObjectURL(blob);target.append(img); };
     async function cropImageFile(file, done) {
       const url=URL.createObjectURL(file), img=new Image(); img.onload=()=>{
@@ -81,7 +90,7 @@
       const container=$('rhOptionOrder');container.replaceChildren();
       options.forEach((option,index)=>{
         const row=document.createElement('div');row.className='rh-option-row';
-        const radio=document.createElement('input');radio.type='radio';radio.name='rhCorrectOption';radio.checked=index===correctIndex;radio.setAttribute('aria-label',`Mark option ${index+1} as correct`);radio.onchange=()=>{correctIndex=index;};
+        const radio=document.createElement('input');radio.type='radio';radio.name='rhCorrectOption';radio.checked=index===correctIndex;radio.setAttribute('aria-label',`Mark option ${index+1} as correct`);radio.onchange=()=>{correctIndex=index;answerInput.value=options[index]||'';};
         const field=document.createElement('input');field.type='text';field.value=option;field.setAttribute('aria-label',`Option ${index+1}`);field.oninput=()=>{options[index]=field.value;};
         const up=document.createElement('button');up.type='button';up.className='secondary';up.textContent='↑';up.disabled=index===0;up.onclick=()=>moveOption(index,-1);
         const down=document.createElement('button');down.type='button';down.className='secondary';down.textContent='↓';down.disabled=index===options.length-1;down.onclick=()=>moveOption(index,1);
@@ -112,24 +121,26 @@
       const solution = $('rhEditSolution').value;
       const editedOptions = [...options].map(option => String(option).trim()).filter(Boolean);
       if (!text) { toast('The question cannot be empty.'); return; }
-      if (editedOptions.length < 2) { toast('A question needs at least two options.'); return; }
-      if (correctIndex < 0 || correctIndex >= editedOptions.length) { toast('Select the correct option.'); return; }
-      question.text = text;
+      const destination = folderSelect.value;
+      if (!destination || !(data.subjects || []).includes(destination)) { toast('Choose an existing subject folder. Create it in My Library first if needed.'); return; }
       if (options.some(option => !String(option).trim())) { toast('Remove empty options or fill them in.'); return; }
+      if (editedOptions.length >= 2 && (correctIndex < 0 || correctIndex >= editedOptions.length)) { toast('Select the correct option.'); return; }
+      question.text = text;
+      question.subject = destination;
       question.options = editedOptions;
-      question.optionImageIds = optionImageIds;
+      question.optionImageIds = optionImageIds.slice(0, editedOptions.length);
       question.questionImageId = questionImageId;
-      question.answer = editedOptions[correctIndex];
+      question.answer = editedOptions.length >= 2 ? editedOptions[correctIndex] : answerInput.value.trim();
       question.solution = solution;
       save();
       renderPractice(); renderLibrary();
       dialog.remove();
-      toast('Question, option order and solution updated.');
+      if ($('subjectDetail') && !$('subjectDetail').classList.contains('hidden')) openSubject(destination);
+      toast('Question updated and saved in ' + destination + '.');
     };
   }
 
   function showSolution(question, card) {
-    if (!question.solution) return;
     let panel = card.querySelector('#rhSolutionReveal');
     if (!panel) {
       panel = document.createElement('section');
@@ -137,7 +148,7 @@
       panel.setAttribute('aria-live', 'polite');
       card.appendChild(panel);
     }
-    panel.textContent = `Solution:\n${question.solution}`;
+    panel.textContent = question.solution ? `Solution:\n${question.solution}` : 'No solution has been added for this question yet. Open Edit saved question to add one.';
     panel.style.display = 'block';
   }
 
@@ -150,12 +161,22 @@
     const card = $('practiceCard');
     const editButton = $('rhEditQuestionButton');
     if (editButton) editButton.onclick = () => openQuestionEditor(question);
-    // Reveal the entire corrected OCR solution only after an answer is selected.
-    card.querySelectorAll('input[name="practiceChoice"], [data-choice]').forEach(control => {
-      control.addEventListener('change', () => showSolution(question, card));
-      if (control.tagName === 'BUTTON') control.addEventListener('click', () => setTimeout(() => showSolution(question, card), 0));
-    });
+    // The solution is revealed only after the user taps Check answer, not while choosing an option.
+    const checkButton = $('submitQ');
+    if (checkButton && !checkButton.dataset.rhSolutionHooked) {
+      const previousCheck = checkButton.onclick;
+      checkButton.onclick = function(event) {
+        const result = previousCheck ? previousCheck.call(this, event) : undefined;
+        const current = filteredQuestions()[practiceIndex];
+        const feedback = $('feedback');
+        if (current && feedback && feedback.textContent.trim()) showSolution(current, $('practiceCard'));
+        return result;
+      };
+      checkButton.dataset.rhSolutionHooked = 'true';
+    }
   };
+
+  window.openRevHubQuestionEditor = openQuestionEditor;
 
   function openQuestionOrder() {
     $('rhQuestionOrder')?.remove();

@@ -8,6 +8,10 @@
         android:label="RevHub"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
+        <!-- Pre-request the unbundled Latin text-recognition model through Google Play services. -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="ocr" />
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"

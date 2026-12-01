@@ -11,6 +11,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -41,7 +42,8 @@ object ScreenshotSyncScheduler {
 class ScreenshotFolderWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     private val prefs = applicationContext.getSharedPreferences("revhub_screenshot_folders", Context.MODE_PRIVATE)
     private val resolver = applicationContext.contentResolver
-    private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    private val recognizerDelegate = lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    private val recognizer by recognizerDelegate
 
     override fun doWork(): Result {
         val folders = runCatching { JSONArray(prefs.getString("uris", "[]") ?: "[]") }.getOrDefault(JSONArray())
@@ -68,10 +70,29 @@ class ScreenshotFolderWorker(context: Context, params: WorkerParameters) : Worke
                 .putString("background_ocr_done", JSONArray(done.toList().takeLast(10000)).toString())
                 .apply()
             return Result.success()
+        } catch (error: ModelUnavailableException) {
+            // Keep the screenshot unprocessed so WorkManager can retry after the model installs.
+            Log.i("RevHubScreenshotWorker", "OCR model is not available yet; the scan will retry", error)
+            return Result.retry()
         } catch (error: Exception) {
             Log.e("RevHubScreenshotWorker", "Background screenshot scan failed", error)
             return Result.retry()
+        } finally {
+            if (recognizerDelegate.isInitialized()) {
+                runCatching { recognizer.close() }
+            }
         }
+    }
+
+    private class ModelUnavailableException(cause: Throwable) : Exception("Google Play services OCR model is not ready", cause)
+
+    private fun isModelUnavailable(error: Throwable): Boolean {
+        var current: Throwable? = error
+        while (current != null) {
+            if (current is MlKitException && current.errorCode == MlKitException.UNAVAILABLE) return true
+            current = current.cause
+        }
+        return false
     }
 
     private fun normalizeFolderKey(value: String): String = value.lowercase().filter { it.isLetterOrDigit() }
@@ -112,7 +133,8 @@ class ScreenshotFolderWorker(context: Context, params: WorkerParameters) : Worke
                         .put("name", name).put("mime", mime).put("text", text)
                     done.add(key)
                 } catch (error: Exception) {
-                    Log.w("RevHubScreenshotWorker", "Could not OCR $name; it will be retried", error)
+                    if (isModelUnavailable(error)) throw ModelUnavailableException(error)
+                    Log.w("RevHubScreenshotWorker", "Could not OCR $name; it will be retried on a later scan", error)
                 }
             }
         }

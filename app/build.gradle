@@ -27,5 +27,6 @@ android {
 
 dependencies {
     implementation 'androidx.work:work-runtime-ktx:2.10.1'
-    implementation 'com.google.mlkit:text-recognition:16.0.1'
+    // Unbundled Latin OCR model is delivered and maintained by Google Play services.
+    implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.2'
 }

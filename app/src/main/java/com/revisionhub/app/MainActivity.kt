@@ -123,7 +123,13 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated by Android, retained for WebView file chooser compatibility")
     override fun onBackPressed() {
-        if (this::webView.isInitialized && webView.canGoBack()) webView.goBack() else super.onBackPressed()
+        if (!this::webView.isInitialized) {
+            super.onBackPressed()
+            return
+        }
+        webView.evaluateJavascript("window.revHubHandleBack ? window.revHubHandleBack() : false") { result ->
+            if (result != "true") finish()
+        }
     }
 
     @Deprecated("Deprecated by Android, retained for WebView file chooser compatibility")
